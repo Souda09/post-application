@@ -1,0 +1,391 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Simple Posts App — Image upload / edit / delete</title>
+  <!-- Bootstrap 5 CSS (CDN) -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body { padding-top: 4.5rem; background:#f8f9fa; }
+    .post-card img { max-height:220px; object-fit:cover; width:100%; }
+    .cursor-pointer { cursor: pointer; }
+    .no-select { user-select:none; }
+  </style>
+</head>
+<body>
+  <!-- Navbar -->
+  <nav class="navbar navbar-expand-lg navbar-dark bg-dark fixed-top">
+    <div class="container-fluid">
+      <a class="navbar-brand" href="#">My Posts</a>
+      <div class="collapse navbar-collapse">
+        <ul class="navbar-nav ms-auto">
+          <li class="nav-item me-2" id="nav-username" style="display:none;">
+            <a class="nav-link" href="#" id="currentUserDisplay"></a>
+          </li>
+          <li class="nav-item" id="nav-login">
+            <button class="btn btn-outline-light btn-sm" id="btn-show-login">Login</button>
+          </li>
+          <li class="nav-item" id="nav-logout" style="display:none;">
+            <button class="btn btn-outline-light btn-sm" id="btn-logout">Logout</button>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container">
+    <!-- Login card -->
+    <div class="row justify-content-center" id="login-card-wrapper">
+      <div class="col-md-6">
+        <div class="card shadow-sm">
+          <div class="card-body">
+            <h5 class="card-title">Please login to create posts</h5>
+            <form id="login-form">
+              <div class="mb-3">
+                <label for="input-username" class="form-label">Name or Email</label>
+                <input type="text" class="form-control" id="input-username" placeholder="Enter name or email" required>
+              </div>
+              <button class="btn btn-primary" type="submit">Login</button>
+            </form>
+            <small class="text-muted d-block mt-3">This demo uses localStorage — no real authentication or server.</small>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- App UI (hidden until login) -->
+    <div id="app-ui" style="display:none;">
+      <div class="row">
+        <div class="col-md-6">
+          <div class="card mb-3 shadow-sm">
+            <div class="card-body">
+              <h5 class="card-title">Create Post</h5>
+              <form id="post-form">
+                <div class="mb-3">
+                  <label class="form-label">Image</label>
+                  <input class="form-control" type="file" id="post-image" accept="image/*" required>
+                </div>
+                <div class="mb-3">
+                  <label class="form-label">Description</label>
+                  <textarea class="form-control" id="post-desc" rows="3" placeholder="Write something..." required></textarea>
+                </div>
+                <div class="mb-2">
+                  <img id="preview-img" src="" alt="" style="max-width:100%; display:none;" class="img-fluid mb-2 rounded">
+                </div>
+                <button class="btn btn-success" type="submit">Upload Post</button>
+                <button type="button" class="btn btn-secondary" id="btn-clear-form">Clear</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="card shadow-sm">
+            <div class="card-body">
+              <h5 class="card-title">Your Actions</h5>
+              <p class="mb-0">Edit or delete posts below. Posts persist in this browser using <code>localStorage</code>.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-md-6">
+          <h5>Posts</h5>
+          <div id="posts-list" class="row gy-3"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Edit Modal -->
+  <div class="modal fade" id="editModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-content">
+        <form id="edit-form">
+          <div class="modal-header">
+            <h5 class="modal-title">Edit Post</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <input type="hidden" id="edit-id">
+            <div class="mb-3">
+              <label class="form-label">Replace Image (optional)</label>
+              <input class="form-control" type="file" id="edit-image" accept="image/*">
+            </div>
+            <div class="mb-3">
+              <label class="form-label">Description</label>
+              <textarea class="form-control" id="edit-desc" rows="3" required></textarea>
+            </div>
+            <div>
+              <img id="edit-preview" src="" alt="" class="img-fluid rounded" style="max-height:300px; display:block;">
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="submit" class="btn btn-primary">Save changes</button>
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bootstrap JS and dependencies (CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+  <script>
+    // Simple posts app using localStorage
+    const LS_USER_KEY = 'demo_user';
+    const LS_POSTS_KEY = 'demo_posts_v1';
+
+    // Elements
+    const loginCard = document.getElementById('login-card-wrapper');
+    const loginForm = document.getElementById('login-form');
+    const inputUsername = document.getElementById('input-username');
+    const appUI = document.getElementById('app-ui');
+    const navUsername = document.getElementById('nav-username');
+    const navLogin = document.getElementById('nav-login');
+    const navLogout = document.getElementById('nav-logout');
+    const currentUserDisplay = document.getElementById('currentUserDisplay');
+    const btnShowLogin = document.getElementById('btn-show-login');
+    const btnLogout = document.getElementById('btn-logout');
+
+    const postForm = document.getElementById('post-form');
+    const postImage = document.getElementById('post-image');
+    const postDesc = document.getElementById('post-desc');
+    const previewImg = document.getElementById('preview-img');
+    const btnClearForm = document.getElementById('btn-clear-form');
+
+    const postsList = document.getElementById('posts-list');
+
+    const editModalEl = document.getElementById('editModal');
+    const editModal = new bootstrap.Modal(editModalEl);
+    const editForm = document.getElementById('edit-form');
+    const editId = document.getElementById('edit-id');
+    const editImage = document.getElementById('edit-image');
+    const editDesc = document.getElementById('edit-desc');
+    const editPreview = document.getElementById('edit-preview');
+
+    // Utility: load/save
+    function loadUser() {
+      return JSON.parse(localStorage.getItem(LS_USER_KEY));
+    }
+    function saveUser(user) {
+      localStorage.setItem(LS_USER_KEY, JSON.stringify(user));
+    }
+    function clearUser(){
+      localStorage.removeItem(LS_USER_KEY);
+    }
+    function loadPosts(){
+      return JSON.parse(localStorage.getItem(LS_POSTS_KEY) || '[]');
+    }
+    function savePosts(posts){
+      localStorage.setItem(LS_POSTS_KEY, JSON.stringify(posts));
+    }
+
+    // Show/hide UI depending on login
+    function refreshAuthUI() {
+      const user = loadUser();
+      if (user && user.name) {
+        loginCard.style.display = 'none';
+        appUI.style.display = 'block';
+        navLogin.style.display = 'none';
+        navLogout.style.display = 'block';
+        navUsername.style.display = 'block';
+        currentUserDisplay.textContent = user.name;
+        renderPosts();
+      } else {
+        loginCard.style.display = 'block';
+        appUI.style.display = 'none';
+        navLogin.style.display = 'block';
+        navLogout.style.display = 'none';
+        navUsername.style.display = 'none';
+      }
+    }
+
+    // Login flow
+    loginForm.addEventListener('submit', (e)=>{
+      e.preventDefault();
+      const name = inputUsername.value.trim();
+      if (!name) return;
+      saveUser({ name, loggedAt: Date.now() });
+      inputUsername.value = '';
+      refreshAuthUI();
+    });
+
+    btnShowLogin.addEventListener('click', () => {
+      // show login card (if user wants to switch)
+      loginCard.scrollIntoView({behavior:'smooth'});
+    });
+
+    btnLogout.addEventListener('click', () => {
+      if (!confirm('Logout?')) return;
+      clearUser();
+      refreshAuthUI();
+    });
+
+    // Image preview for create
+    postImage.addEventListener('change', () => {
+      const f = postImage.files[0];
+      if (!f) { previewImg.style.display='none'; previewImg.src=''; return; }
+      const reader = new FileReader();
+      reader.onload = () => {
+        previewImg.src = reader.result;
+        previewImg.style.display = 'block';
+      };
+      reader.readAsDataURL(f);
+    });
+
+    btnClearForm.addEventListener('click', () => {
+      postForm.reset();
+      previewImg.style.display = 'none';
+      previewImg.src = '';
+    });
+
+    // Create post
+    postForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const user = loadUser();
+      if (!user) { alert('Please login first'); return; }
+      const file = postImage.files[0];
+      const desc = postDesc.value.trim();
+      if (!file || !desc) { alert('Both image and description are required'); return; }
+
+      const reader = new FileReader();
+      reader.onload = () => {
+        const posts = loadPosts();
+        const newPost = {
+          id: 'p_' + Date.now() + '_' + Math.random().toString(36).slice(2,8),
+          author: user.name,
+          imageData: reader.result, // base64 data URL
+          description: desc,
+          createdAt: Date.now()
+        };
+        posts.unshift(newPost); // latest first
+        savePosts(posts);
+        postForm.reset();
+        previewImg.style.display = 'none';
+        previewImg.src = '';
+        renderPosts();
+      };
+      reader.readAsDataURL(file);
+    });
+
+    // Render posts
+    function renderPosts() {
+      const posts = loadPosts();
+      postsList.innerHTML = '';
+      if (!posts.length) {
+        postsList.innerHTML = '<div class="col-12"><div class="alert alert-info">No posts yet. Create one!</div></div>';
+        return;
+      }
+      posts.forEach(post => {
+        const col = document.createElement('div');
+        col.className = 'col-12';
+        col.innerHTML = `
+          <div class="card post-card shadow-sm">
+            <div class="row g-0">
+              <div class="col-md-5">
+                <img src="${post.imageData}" class="img-fluid rounded-start" alt="post image">
+              </div>
+              <div class="col-md-7">
+                <div class="card-body">
+                  <h6 class="card-subtitle mb-1 text-muted">By ${escapeHtml(post.author)} • ${new Date(post.createdAt).toLocaleString()}</h6>
+                  <p class="card-text">${escapeHtml(post.description)}</p>
+                  <div class="d-flex gap-2">
+                    <button class="btn btn-sm btn-outline-primary btn-edit" data-id="${post.id}">Edit</button>
+                    <button class="btn btn-sm btn-outline-danger btn-delete" data-id="${post.id}">Delete</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+        postsList.appendChild(col);
+      });
+
+      // attach handlers
+      document.querySelectorAll('.btn-delete').forEach(btn=>{
+        btn.addEventListener('click', (e)=>{
+          const id = e.currentTarget.dataset.id;
+          if (!confirm('Delete this post?')) return;
+          let posts = loadPosts();
+          posts = posts.filter(p => p.id !== id);
+          savePosts(posts);
+          renderPosts();
+        });
+      });
+
+      document.querySelectorAll('.btn-edit').forEach(btn=>{
+        btn.addEventListener('click', (e)=>{
+          const id = e.currentTarget.dataset.id;
+          const posts = loadPosts();
+          const post = posts.find(p=>p.id===id);
+          if (!post) { alert('Post not found'); return; }
+          // populate modal
+          editId.value = post.id;
+          editDesc.value = post.description;
+          editPreview.src = post.imageData;
+          editImage.value = '';
+          editModal.show();
+        });
+      });
+    }
+
+    // Edit preview update
+    editImage.addEventListener('change', ()=>{
+      const f = editImage.files[0];
+      if (!f) {
+        // if no file chosen, keep existing preview (do nothing)
+        return;
+      }
+      const r = new FileReader();
+      r.onload = ()=> { editPreview.src = r.result; };
+      r.readAsDataURL(f);
+    });
+
+    // Edit form save
+    editForm.addEventListener('submit', (e)=>{
+      e.preventDefault();
+      const id = editId.value;
+      const desc = editDesc.value.trim();
+      if (!desc) { alert('Description required'); return; }
+      let posts = loadPosts();
+      const idx = posts.findIndex(p=>p.id===id);
+      if (idx === -1) { alert('Post not found'); return; }
+
+      const file = editImage.files[0];
+      if (!file) {
+        // only update description
+        posts[idx].description = desc;
+        savePosts(posts);
+        editModal.hide();
+        renderPosts();
+      } else {
+        const r = new FileReader();
+        r.onload = ()=>{
+          posts[idx].description = desc;
+          posts[idx].imageData = r.result;
+          savePosts(posts);
+          editModal.hide();
+          renderPosts();
+        };
+        r.readAsDataURL(file);
+      }
+    });
+
+    // small helper to escape HTML to avoid injection inside content text (not for images)
+    function escapeHtml(text) {
+      if (!text) return '';
+      return text
+        .replaceAll('&','&amp;')
+        .replaceAll('<','&lt;')
+        .replaceAll('>','&gt;')
+        .replaceAll('"','&quot;')
+        .replaceAll("'",'&#039;')
+        .replaceAll('\n','<br>');
+    }
+
+    // initial
+    refreshAuthUI();
+  </script>
+</body>
+</html>
